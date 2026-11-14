@@ -2,6 +2,7 @@ package com.sparxilium.gitstatus.notify;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
@@ -68,7 +69,13 @@ public class NotificationDispatcher {
             log.warn("Send queue full, dropping message to {} for {}", destination.name(), context);
             return false;
         }
-        executor.execute(() -> attempt(destination, message, context, 1));
+        try {
+            executor.execute(() -> attempt(destination, message, context, 1));
+        } catch (RejectedExecutionException e) {
+            capacity.release();
+            log.warn("Shutting down, dropping message to {} for {}", destination.name(), context);
+            return false;
+        }
         return true;
     }
 
@@ -76,9 +83,6 @@ public class NotificationDispatcher {
         long start = System.nanoTime();
         try {
             sender.send(destination, message);
-            capacity.release();
-            store.recordSendSuccess(destination.id());
-            log.info("Sent {} to {} in {} ms", context, destination.name(), (System.nanoTime() - start) / 1_000_000);
         } catch (SendException e) {
             if (e.permanent()) {
                 capacity.release();
@@ -89,15 +93,28 @@ public class NotificationDispatcher {
                 long delay = baseBackoffMs * (1L << (attempt - 1));
                 log.warn("Send to {} failed ({}), retry {}/{} in {} ms", destination.name(), e.getMessage(), attempt,
                         maxAttempts - 1, delay);
-                executor.schedule(() -> attempt(destination, message, context, attempt + 1), delay, TimeUnit.MILLISECONDS);
+                try {
+                    executor.schedule(() -> attempt(destination, message, context, attempt + 1), delay, TimeUnit.MILLISECONDS);
+                } catch (RejectedExecutionException shuttingDown) {
+                    capacity.release();
+                }
             } else {
                 capacity.release();
                 safeRecordFailure(destination.id(), "RETRY_EXHAUSTED", e.getMessage());
                 log.error("Giving up sending {} to {} after {} attempts: {}", context, destination.name(), attempt, e.getMessage());
             }
+            return;
         } catch (RuntimeException e) {
             capacity.release();
             log.error("Unexpected error sending {} to {}: {}", context, destination.name(), e.getClass().getSimpleName());
+            return;
+        }
+        capacity.release();
+        log.info("Sent {} to {} in {} ms", context, destination.name(), (System.nanoTime() - start) / 1_000_000);
+        try {
+            store.recordSendSuccess(destination.id());
+        } catch (RuntimeException e) {
+            log.warn("Could not record destination health: {}", e.getMessage());
         }
     }
 

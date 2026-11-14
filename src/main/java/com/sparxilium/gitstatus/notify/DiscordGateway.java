@@ -5,7 +5,11 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +41,7 @@ public class DiscordGateway implements DiscordSender {
 
     private static final Logger log = LoggerFactory.getLogger(DiscordGateway.class);
     public static final String DEFAULT_PROFILE = "default";
+    private static final long CONNECT_TIMEOUT_SECONDS = 60;
     private static final EnumSet<Permission> REQUIRED = EnumSet.of(
             Permission.VIEW_CHANNEL, Permission.MESSAGE_SEND, Permission.MESSAGE_EMBED_LINKS);
 
@@ -64,15 +69,34 @@ public class DiscordGateway implements DiscordSender {
             return jda;
         }
         String token = settings.readDiscordToken();
+        JDA client = null;
         try {
-            JDA client = JDABuilder.createLight(token, List.of()).build();
-            client.awaitReady();
+            client = JDABuilder.createLight(token, List.of()).build();
+            // awaitReady has no timeout and JDA keeps reconnecting while Discord is unreachable
+            JDA building = client;
+            CompletableFuture<JDA> ready = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return building.awaitReady();
+                } catch (InterruptedException e) {
+                    throw new CompletionException(e);
+                }
+            }, runnable -> Thread.ofVirtual().name("discord-ready").start(runnable));
+            ready.get(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             jda = client;
             log.info("Discord connected as {}", client.getSelfUser().getName());
             return client;
+        } catch (TimeoutException e) {
+            client.shutdownNow();
+            throw new IllegalStateException("Discord login timed out after " + CONNECT_TIMEOUT_SECONDS + " s");
         } catch (InterruptedException e) {
+            if (client != null) {
+                client.shutdownNow();
+            }
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Discord login interrupted");
+        } catch (ExecutionException e) {
+            client.shutdownNow();
+            throw new IllegalStateException("Discord login failed: " + e.getCause().getClass().getSimpleName());
         } catch (RuntimeException e) {
             // never include the token in messages
             throw new IllegalStateException("Discord login failed: " + e.getClass().getSimpleName());
@@ -148,7 +172,10 @@ public class DiscordGateway implements DiscordSender {
         }
         GuildMessageChannel ch = client.getChannelById(GuildMessageChannel.class, destination.channelId());
         if (ch == null) {
-            throw new SendException("channel not found or not visible to the bot", true);
+            // A guild in a Discord outage drops out of the cache with all its channels; that clears up by itself.
+            boolean guildDown = guildUnavailable(client, destination.guildId());
+            throw new SendException(guildDown ? "Discord server temporarily unavailable"
+                    : "channel not found or not visible to the bot", !guildDown);
         }
         try {
             ch.sendMessageEmbeds(toEmbed(message).build())
@@ -164,6 +191,18 @@ public class DiscordGateway implements DiscordSender {
             throw new SendException("Discord error " + e.getErrorCode() + " " + r.name(), permanent);
         } catch (RuntimeException e) {
             throw new SendException("send failed: " + e.getClass().getSimpleName(), false);
+        }
+    }
+
+    private static boolean guildUnavailable(JDA client, String guildId) {
+        if (guildId == null || guildId.isBlank()) {
+            // destinations entered by Channel ID alone: any outage may be the cause
+            return !client.getUnavailableGuilds().isEmpty();
+        }
+        try {
+            return client.isUnavailable(Long.parseLong(guildId));
+        } catch (NumberFormatException e) {
+            return false;
         }
     }
 

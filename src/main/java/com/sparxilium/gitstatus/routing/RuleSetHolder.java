@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -66,15 +67,26 @@ public class RuleSetHolder implements InitializingBean {
             store.putStatus("daemon.reload_error", null);
             reloadListeners.forEach(l -> l.accept(next.revision()));
         } catch (RuntimeException e) {
+            boolean transientError = isTransient(e);
             try {
-                failedRevision = store.revision();
-                store.putStatus("daemon.reload_error", "revision " + failedRevision + ": " + e.getMessage());
+                long revision = store.revision();
+                if (!transientError) {
+                    // the configuration itself is invalid: do not retry it until it changes again
+                    failedRevision = revision;
+                }
+                store.putStatus("daemon.reload_error", "revision " + revision + ": " + e.getMessage());
             } catch (RuntimeException ignored) {
-                // database unavailable; keep previous rules
+                // database unavailable; keep previous rules and retry on the next poll
             }
-            log.error("Configuration reload failed, keeping revision {}: {}", current.get().revision(), e.getMessage());
+            log.error("Configuration reload failed{}, keeping revision {}: {}", transientError ? " (will retry)" : "",
+                    current.get().revision(), e.getMessage());
         }
         heartbeat();
+    }
+
+    /** Database errors (e.g. "database is locked") and concurrent edits clear up by themselves. */
+    static boolean isTransient(RuntimeException e) {
+        return e instanceof DataAccessException || e instanceof IllegalStateException;
     }
 
     private void heartbeat() {

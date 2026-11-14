@@ -56,7 +56,7 @@ public final class MessageFormatter {
 
     public static DiscordMessage format(NormalizedEvent e, Language language) {
         Texts t = texts(language);
-        String repo = Sanitizer.inline(e.repositoryFullName(), 100);
+        String repo = orUnknown(Sanitizer.inline(e.repositoryFullName(), 100));
         String title = Sanitizer.inline(e.title(), 200);
         String actor = Sanitizer.inline(e.actor(), 64);
         List<Field> fields = new ArrayList<>();
@@ -70,7 +70,7 @@ public final class MessageFormatter {
         switch (e.eventType()) {
             case PUSH -> {
                 String count = e.attr("commitCount");
-                heading = "[" + repo + "] " + t.pushTo().formatted(Sanitizer.inline(e.ref(), 100));
+                heading = "[" + repo + "] " + t.pushTo().formatted(orUnknown(Sanitizer.inline(e.ref(), 100)));
                 color = BLUE;
                 if (e.ref() != null) {
                     fields.add(new Field("tag".equals(e.attr("refType")) ? t.tag() : t.branch(), Sanitizer.code(e.ref(), 100), true));
@@ -85,7 +85,7 @@ public final class MessageFormatter {
                     case PR_MERGED -> t.prMerged();
                     default -> t.prClosed();
                 };
-                heading = "[" + repo + "] " + t.pr().formatted(Sanitizer.inline(e.attr("number"), 10)) + " " + verb;
+                heading = "[" + repo + "] " + t.pr().formatted(orUnknown(Sanitizer.inline(e.attr("number"), 10))) + " " + verb;
                 color = e.eventType() == EventType.PR_MERGED ? PURPLE : e.eventType() == EventType.PR_OPENED ? GREEN : GREY;
                 if (e.attr("headBranch") != null && e.attr("baseBranch") != null) {
                     fields.add(new Field(t.branch(), Sanitizer.code(e.attr("headBranch"), 80) + " → "
@@ -116,7 +116,7 @@ public final class MessageFormatter {
                 }
             }
             case RELEASE_PUBLISHED -> {
-                heading = "[" + repo + "] " + t.release().formatted(Sanitizer.inline(e.attr("tag"), 100)) + " " + t.releasePublished();
+                heading = "[" + repo + "] " + t.release().formatted(orUnknown(Sanitizer.inline(e.attr("tag"), 100))) + " " + t.releasePublished();
                 color = GREEN;
                 if ("true".equals(e.attr("prerelease"))) {
                     fields.add(new Field(t.preRelease(), t.yes(), true));
@@ -129,6 +129,10 @@ public final class MessageFormatter {
         }
         return new DiscordMessage(Sanitizer.truncate(heading, 256), Sanitizer.url(e.url()), description, color,
                 List.copyOf(fields), e.provider(), e.occurredAt());
+    }
+
+    private static String orUnknown(String s) {
+        return s == null || s.isEmpty() ? "?" : s;
     }
 
     /** Message sent by the admin TUI's "Send test message" action. */

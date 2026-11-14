@@ -43,6 +43,12 @@ public class WebhookController {
 
     @PostMapping("/webhooks/{provider}")
     public ResponseEntity<String> receive(@PathVariable String provider, HttpServletRequest request) throws IOException {
+        String providerId = provider.toLowerCase(Locale.ROOT);
+        String ip = clientIp.resolve(request.getRemoteAddr(), request.getHeader(clientIp.headerName()));
+        WebhookService.Result rejected = service.checkSource(providerId, ip);
+        if (rejected != null) {
+            return reply(rejected);
+        }
         long declared = request.getContentLengthLong();
         if (declared > settings.webhookMaxBodyBytes()) {
             return ResponseEntity.status(413).body("payload too large");
@@ -58,8 +64,10 @@ public class WebhookController {
         for (String name : Collections.list(request.getHeaderNames())) {
             headers.put(name.toLowerCase(Locale.ROOT), request.getHeader(name));
         }
-        String ip = clientIp.resolve(request.getRemoteAddr(), headers.get(clientIp.headerName()));
-        WebhookService.Result result = service.handle(provider.toLowerCase(Locale.ROOT), headers, body, ip);
+        return reply(service.handle(providerId, headers, body, ip));
+    }
+
+    private static ResponseEntity<String> reply(WebhookService.Result result) {
         return ResponseEntity.status(result.status()).contentType(MediaType.TEXT_PLAIN).body(result.body());
     }
 

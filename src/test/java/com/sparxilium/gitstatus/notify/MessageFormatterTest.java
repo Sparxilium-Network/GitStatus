@@ -27,6 +27,13 @@ class MessageFormatterTest {
     }
 
     @Test
+    void missingFieldsDoNotShowNull() {
+        NormalizedEvent e = new NormalizedEvent("github", "d", "7", "42", null, EventType.PR_OPENED, null, null, null, null,
+                null, Instant.EPOCH, Map.of());
+        assertEquals("[?] PR #? opened", MessageFormatter.format(e, Language.EN).title());
+    }
+
+    @Test
     void englishWording() {
         DiscordMessage m = MessageFormatter.format(push("https://github.com/acme/api/compare/a...b"), Language.EN);
         assertEquals("[acme/api] Push to main", m.title());

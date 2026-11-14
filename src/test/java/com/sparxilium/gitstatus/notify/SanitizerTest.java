@@ -38,6 +38,12 @@ class SanitizerTest {
     }
 
     @Test
+    void truncationDoesNotSplitAnEscape() {
+        assertEquals("ab…", Sanitizer.truncate("ab\\_cd", 4));
+        assertEquals("a\\\\…", Sanitizer.truncate("a\\\\cdef", 4));
+    }
+
+    @Test
     void codeSpanCannotBreakOut() {
         assertEquals("`a'b @everyone`", Sanitizer.code("a`b @everyone", 100));
     }

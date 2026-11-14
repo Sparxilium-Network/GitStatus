@@ -71,6 +71,15 @@ public final class Sanitizer {
             return s;
         }
         int end = s.offsetByCodePoints(0, Math.max(0, maxLength - 1));
-        return s.substring(0, end) + "…";
+        String head = s.substring(0, end);
+        int backslashes = 0;
+        while (backslashes < head.length() && head.charAt(head.length() - 1 - backslashes) == '\\') {
+            backslashes++;
+        }
+        if (backslashes % 2 == 1) {
+            // do not cut an escape sequence in half
+            head = head.substring(0, head.length() - 1);
+        }
+        return head + "…";
     }
 }

@@ -45,17 +45,31 @@ public class WebhookService {
         this.sources = sources;
     }
 
-    /** @param remoteAddr the real client IP (already resolved through the trusted proxy) */
-    public Result handle(String provider, Map<String, String> headers, byte[] body, String remoteAddr) {
-        long start = System.nanoTime();
-        WebhookAdapter adapter = adapters.apply(provider);
-        if (adapter == null) {
+    /**
+     * The checks that need no body: known provider and allowed source. Called before the body is
+     * read, so an unknown sender cannot make the service buffer large requests.
+     *
+     * @return the rejection, or null if the request may continue
+     */
+    public Result checkSource(String provider, String remoteAddr) {
+        if (adapters.apply(provider) == null) {
             return new Result(404, "unknown provider");
         }
         if (!sources.allowed(provider, remoteAddr)) {
             log.warn("Rejected {} webhook from {}: source not in allowed ranges", provider, remoteAddr);
             return new Result(403, "forbidden");
         }
+        return null;
+    }
+
+    /** @param remoteAddr the real client IP (already resolved through the trusted proxy) */
+    public Result handle(String provider, Map<String, String> headers, byte[] body, String remoteAddr) {
+        long start = System.nanoTime();
+        Result rejected = checkSource(provider, remoteAddr);
+        if (rejected != null) {
+            return rejected;
+        }
+        WebhookAdapter adapter = adapters.apply(provider);
         String deliveryId = adapter.deliveryId(headers);
         String event = adapter.eventName(headers);
         if (deliveryId == null || event == null || deliveryId.length() > 100 || event.length() > 100) {

@@ -79,7 +79,7 @@ Schema 以 `CREATE TABLE IF NOT EXISTS` 建立；之後新增的欄位在 `Schem
 
 1. TUI 呼叫 `ConfigStore.mutate`：在單一 transaction 內寫入並 `revision + 1`；失敗則 rollback、revision 不變。
 2. `RuleSetHolder` 每 `reload.intervalMs`（預設 5 秒）讀 revision；有變化就由 `RuleSetLoader` 以單一 SELECT 載入路由，並在前後各讀一次 revision 確認是一致快照。
-3. 驗證（事件類型、Channel ID 格式）通過才 `AtomicReference.set`；失敗則保留舊規則並寫入 `runtime_status.daemon.reload_error`，同一個錯誤 revision 不會重試。
+3. 驗證（事件類型、Channel ID 格式）通過才 `AtomicReference.set`；失敗則保留舊規則並寫入 `runtime_status.daemon.reload_error`。設定本身無效（`InvalidConfigurationException` 等）時同一個 revision 不再重試；資料庫暫時錯誤（`DataAccessException`，例如 `database is locked`）或載入時設定一直在變（`IllegalStateException`）則下一輪照常重試。
 4. 只有「完全啟用」的路由會進入 `RuleSet`：Installation `SELECTED`、Repo `accessible` 且已訂閱、規則啟用、目的地啟用。被標記 `FAILED` 的目的地由 dispatcher 略過，TUI 重設後（會 bump revision）重新載入。
 
 ## 從 TUI 重啟
@@ -107,11 +107,12 @@ admin TUI 是同一個容器裡另一個 JVM，碰不到 daemon，也不掛載 D
 1. **取得真實 IP**（`ClientIpResolver`）：只有當 TCP 對端是 `webhook.trustedProxies` 中的主機時，才採信 `webhook.clientIpHeader`（`CF-Connecting-IP`）。
    預設為 `gateway`：容器的預設 gateway，也就是經由主機 published port（使用者的 cloudflared 連進來的地方）進來的連線的對端。每 60 秒重新讀取；讀不到就不信任任何人。其他來源即使偽造這個 header 也無效。
 2. **比對 GitHub hook IP**（`GitHubHookSources`）：清單來自 `GET {github.apiUrl}/meta` 的 `hooks`。
-   - 有 Installation 時用 installation token 呼叫（5000 次/小時）；尚未設定 Installation 時才用未認證呼叫（每個 IP 60 次/小時，共用出口 IP 很容易用完）。
+   - 有 Installation 時用 installation token 呼叫（5000 次/小時）；尚未設定 Installation，或取 token 失敗（例如安裝已在 GitHub 端移除）時改用未認證呼叫（每個 IP 60 次/小時，共用出口 IP 很容易用完）。
+   - 已存的清單損毀時忽略它（仍是 fail-closed），等下一次更新。
    - 預設每 6 小時更新；尚未載入任何清單時每 10 分鐘重試。
    - 清單存在 `runtime_status.github.hook_cidrs`，重啟時若 GitHub 暫時無法連線，沿用上次的清單。
    - **Fail-closed**：從未成功載入清單時，所有 webhook 都回 403。
-3. 被拒絕的請求回 403、只記一行 WARN（來源 IP），不寫入 delivery_log，所以同一個 delivery id 之後從正確來源送來仍會處理。
+3. 來源檢查在**讀取 body 之前**（`WebhookController` 先呼叫 `WebhookService.checkSource`），未知來源無法讓服務緩衝大型請求。被拒絕的請求回 403、只記一行 WARN（來源 IP），不寫入 delivery_log，所以同一個 delivery id 之後從正確來源送來仍會處理。
 4. `webhook.verifySource=false` 可關閉（例如本機開發，或 GHES 不提供 hook IP 清單時）。TUI 系統狀態頁會顯示 `DISABLED`。
 
 這是縱深防禦，HMAC 簽章仍是真正的身分驗證。
@@ -207,6 +208,7 @@ GitHub → Cloudflare → 使用者的 cloudflared（主機上）→ 127.0.0.1:3
 ```
 
 - `deploy/docker-compose.yml` 只 publish `127.0.0.1:33444:33444`。Docker publish 的 port 會繞過 ufw / firewalld，所以一定要保留 `127.0.0.1:` 前綴。
+- 容器 log 用 `json-file`，上限 `max-size: 10m` × `max-file: 5`，被掃描時被拒絕請求的 WARN 不會塞滿磁碟。
 - 經由 published port 進來的連線，在容器內看到的對端都是**容器的預設 gateway**（docker-proxy 或 hairpin NAT）。所以 `webhook.trustedProxies` 預設為 `gateway`：從 `/proc/net/route` 讀出預設 gateway，只信任它送來的 `CF-Connecting-IP`。同一個 Docker 網路上的其他容器無法偽造。
 - cloudflared 必須和 bot 在同一台主機，並連到 `localhost:33444`（系統服務，或 Docker `network_mode: host`）。
 - 教學附的範本：

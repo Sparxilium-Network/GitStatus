@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -207,7 +208,12 @@ public class GitHubProvider implements GitProvider {
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
         JsonNode body = json.readTree(send(request).body());
-        InstallationToken token = new InstallationToken(body.path("token").asString(), Instant.parse(body.path("expires_at").asString()));
+        InstallationToken token;
+        try {
+            token = new InstallationToken(body.path("token").asString(), Instant.parse(body.path("expires_at").asString()));
+        } catch (DateTimeParseException e) {
+            throw new ProviderException("GitHub returned an installation token without a valid expiry");
+        }
         tokens.put(installationId, token);
         return token.value();
     }

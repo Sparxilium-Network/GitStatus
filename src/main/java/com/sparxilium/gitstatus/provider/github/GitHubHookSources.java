@@ -49,7 +49,20 @@ public class GitHubHookSources implements SourceVerifier, InitializingBean {
     @Autowired
     public GitHubHookSources(GitHubProvider github, GitHubApps apps, ConfigStore store, @Value("${webhook.verifySource}") boolean enabled,
                              @Value("${webhook.sourceRefreshMs}") long refreshIntervalMs) {
-        this(() -> github.hookCidrs(anyInstallation(store, apps)), store, enabled, refreshIntervalMs);
+        this(() -> fetchCidrs(github, anyInstallation(store, apps)), store, enabled, refreshIntervalMs);
+    }
+
+    /** /meta is public: a token only raises the rate limit, so a broken installation falls back to an anonymous call. */
+    private static List<String> fetchCidrs(GitHubProvider github, ProviderInstallation installation) {
+        if (installation != null) {
+            try {
+                return github.hookCidrs(installation);
+            } catch (RuntimeException e) {
+                log.warn("Could not fetch GitHub hook ranges with installation {} ({}); trying without a token",
+                        installation.externalId(), e.getMessage());
+            }
+        }
+        return github.hookCidrs(null);
     }
 
     public GitHubHookSources(Supplier<List<String>> fetch, ConfigStore store, boolean enabled) {
@@ -78,10 +91,15 @@ public class GitHubHookSources implements SourceVerifier, InitializingBean {
             return;
         }
         store.status(STATUS_KEY).map(ConfigStore.StatusValue::value).ifPresent(saved -> {
-            List<String> cidrs = new ArrayList<>();
-            json.readTree(saved).forEach(n -> cidrs.add(n.asString()));
-            apply(cidrs);
-            log.info("Loaded {} saved GitHub hook source ranges", cidrs.size());
+            try {
+                List<String> cidrs = new ArrayList<>();
+                json.readTree(saved).forEach(n -> cidrs.add(n.asString()));
+                apply(cidrs);
+                log.info("Loaded {} saved GitHub hook source ranges", cidrs.size());
+            } catch (RuntimeException e) {
+                // fail closed: no ranges until the refresh below succeeds
+                log.warn("Ignoring the saved GitHub hook source ranges: {}", e.getMessage());
+            }
         });
         refresh();
     }
