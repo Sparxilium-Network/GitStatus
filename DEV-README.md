@@ -122,7 +122,7 @@ admin TUI 是同一個容器裡另一個 JVM，碰不到 daemon，也不掛載 D
 | 需求 | 實作 |
 |---|---|
 | SEC-001 | 來源 IP 必須在 GitHub hook 範圍內（403）；`X-Hub-Signature-256` HMAC-SHA256，`MessageDigest.isEqual` 常數時間比對（401）；兩者失敗都不寫入 delivery_log |
-| SEC-002 | `(provider, provider_delivery_id)` 唯一鍵去重（`INSERT OR IGNORE`） |
+| SEC-002 | `(provider, provider_delivery_id)` 唯一鍵去重（`INSERT OR IGNORE`）；事件時間超過 4 小時丟棄（`STALE`） |
 | SEC-003 | Secret 只從檔案讀取；錯誤訊息只含設定名稱與路徑；Installation token 只在記憶體 |
 | SEC-004 | 不保存 raw body；body 大小上限 `webhook.maxBodyBytes` |
 | SEC-005 | 全域 `MessageRequest.setDefaultMentions(none)` + 每則訊息 `setAllowedMentions(none)` |
@@ -301,6 +301,7 @@ Secret 以 `printf '%s'` 寫入（無換行、`umask 077`），不出現在指�
 - 以下情況的通知會遺失，**在 GitHub 按 Redeliver 也補不回來**（會得到 `duplicate`）：
   - 發送佇列已滿（1000 則）或目的地被標記 `FAILED`：仍回 `202`，`result` 是 `NO_ROUTE` 或較少的 `ROUTED:n`。
   - 寫入 delivery_log 之後、送出之前 process 結束。
+  - 事件時間超過 4 小時（見下方「重放與事件時間窗口」）：回 `202 stale`。
 - 好處是同一個事件不會重複送出，也不需要判斷「部分頻道已送出」的情況。
 
 ### 發送佇列只在記憶體
@@ -319,14 +320,25 @@ Secret 以 `printf '%s'` 寫入（無換行、`umask 077`），不出現在指�
 
 風險：commit 訊息、PR 標題、分支名稱由 repo 的貢獻者決定。能 push 或開 PR 的人可以讓通知裡出現看起來像官方的釣魚連結。只通知信任的 repo，或提醒頻道成員不要點通知內文裡的連結；embed 標題的連結一律指向 GitHub（`Sanitizer.url` 只接受 https，且是 GitHub 在 payload 產生的 `html_url` 或 `compare` 網址）。
 
-### 去重紀錄只保留 `deliveryLog.retentionDays`（30 天）
+### 重放與事件時間窗口
 
-- 超過保留期的 delivery id 會被刪除。若有人取得某次 webhook 的完整 body 與 `X-Hub-Signature-256`，30 天後從 GitHub 的 IP 範圍內重送，簽章仍然有效，通知會再送一次。
-- 實際上要同時做到：取得原始請求（GitHub → Cloudflare → 伺服器之間都是 TLS，Recent Deliveries 只有 App 管理者看得到）、從 GitHub hook IP 送出（來源驗證）。重放只會讓舊通知再出現一次，不會改設定或洩漏資料。
-- 尚未實作 SEC-002 選配的 timestamp window（見下方）。
+- GitHub 的簽章只涵蓋 body，不含時間；delivery id 在 header，不受簽章保護。取得某次完整請求的人，等去重紀錄過期（`deliveryLog.retentionDays`，30 天）後重送，簽章仍然有效。
+- 因此 `WebhookService` 另外檢查**事件時間**：在 body 裡，受簽章保護，重送的人改不了。比 `WebhookService.MAX_EVENT_AGE`（4 小時）舊的事件記為 `STALE`、回 `202 stale`，不送出。4 小時內的重送由去重紀錄擋住，兩者之間沒有空窗。
+- 每種事件取「動作發生」的時間：
+
+  | 事件 | 欄位 |
+  |---|---|
+  | Push | `repository.pushed_at`（push payload 裡是 Unix 秒數，其他地方是 ISO 字串，兩種都接受） |
+  | PR opened / closed | `pull_request.created_at` / `closed_at` |
+  | Actions | `workflow_run.run_started_at`（started）/ `updated_at`（完成） |
+  | Release | `release.published_at` |
+
+- **不用 `head_commit.timestamp`**：那是 commit 本身的時間，由作者決定，rebase / cherry-pick 會保留，在本機放很久才推的 commit 會被誤判為過期。
+- 抓不到事件時間（欄位缺漏或格式不對）時**放行**（fail-open），通知照常送出，只是這則沒有時間檢查。GitHub 改格式時不會讓所有通知中斷。
+- 代價：GitHub 端延遲超過 4 小時才送達的事件會被丟掉；伺服器時鐘必須準（開 NTP）。這個窗口是寫死的常數，不是設定項。
 
 ## 尚未實作
 
 - Phase 5：Security 事件（Dependabot / Code scanning）、GitLab Adapter。
 - Phase 6：外部 Queue、Multi-bot（`bot_profile` 已預留，目前只支援 `default`）。
-- Deployment 事件、加密的 raw payload 除錯模式（SEC-004 選配）、replay timestamp window（SEC-002 選配）。
+- Deployment 事件、加密的 raw payload 除錯模式（SEC-004 選配）。

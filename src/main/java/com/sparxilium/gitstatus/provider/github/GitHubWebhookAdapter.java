@@ -165,7 +165,7 @@ public class GitHubWebhookAdapter implements WebhookAdapter {
         NormalizedEvent event(EventType type, String actor, String ref, String title, String conclusion, String url,
                               Instant at, Map<String, String> attrs) {
             return new NormalizedEvent(GitHubProvider.ID, deliveryId, installationId(), repoId(), repoFullName(), type,
-                    actor, ref, title, conclusion, url, at == null ? Instant.now() : at, attrs);
+                    actor, ref, title, conclusion, url, at, attrs);
         }
     }
 
@@ -184,7 +184,7 @@ public class GitHubWebhookAdapter implements WebhookAdapter {
         String actor = text(p.path("pusher").path("name"));
         return List.of(c.event(EventType.PUSH, actor != null ? actor : c.sender(), shortRef(ref),
                 firstLine(text(head.path("message"))), null, text(p.path("compare")),
-                parseTime(text(head.path("timestamp"))), attrs));
+                pushedAt(p.path("repository").path("pushed_at")), attrs));
     }
 
     private static List<NormalizedEvent> pullRequest(Ctx c) {
@@ -299,6 +299,21 @@ public class GitHubWebhookAdapter implements WebhookAdapter {
             return ref.substring("refs/tags/".length());
         }
         return ref;
+    }
+
+    /**
+     * When the push happened. {@code head_commit.timestamp} is the commit's own date (set by the
+     * author, kept by rebase) and can be much older. {@code repository.pushed_at} is a Unix time in
+     * push payloads and an ISO date elsewhere.
+     */
+    static Instant pushedAt(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return null;
+        }
+        if (node.isIntegralNumber()) {
+            return Instant.ofEpochSecond(node.asLong());
+        }
+        return parseTime(text(node));
     }
 
     private static Instant parseTime(String s) {

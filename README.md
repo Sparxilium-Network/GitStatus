@@ -193,6 +193,7 @@ GitHub App 沒有被授權存取它。到 GitHub 的 App 安裝設定中把它�
 - Discord 中斷超過約 15 秒（每則訊息最多重試 3 次）。
 - 服務重啟（包含 **Restart Service**、`setup.sh upgrade`）時還沒送出的通知。
 - 頻道被標記 `FAILED`，或短時間內湧入超過 1000 則通知。
+- GitHub 延遲超過 4 小時才送來的事件（為了防止舊的 webhook 被重送，太舊的事件會被丟棄）。
 
 需要確認是否漏掉時，到 GitHub App 的 **Advanced → Recent Deliveries** 對照時間。
 

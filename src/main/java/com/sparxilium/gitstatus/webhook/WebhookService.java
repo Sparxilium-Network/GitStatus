@@ -1,5 +1,8 @@
 package com.sparxilium.gitstatus.webhook;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -35,9 +38,23 @@ public class WebhookService {
     private final Supplier<RuleSet> rules;
     private final NotificationDispatcher dispatcher;
     private final SourceVerifier sources;
+    private final Clock clock;
+
+    /**
+     * Events older than this are dropped. The signature covers only the body and carries no time, so a
+     * captured delivery stays valid forever; the delivery log stops replays only while it keeps the id.
+     * The event time comes from the signed body and cannot be changed by whoever replays it.
+     */
+    public static final Duration MAX_EVENT_AGE = Duration.ofHours(4);
 
     public WebhookService(Function<String, WebhookAdapter> adapters, ConfigStore store, Supplier<RuleSet> rules,
                           NotificationDispatcher dispatcher, SourceVerifier sources) {
+        this(adapters, store, rules, dispatcher, sources, Clock.systemUTC());
+    }
+
+    public WebhookService(Function<String, WebhookAdapter> adapters, ConfigStore store, Supplier<RuleSet> rules,
+                          NotificationDispatcher dispatcher, SourceVerifier sources, Clock clock) {
+        this.clock = clock;
         this.adapters = adapters;
         this.store = store;
         this.rules = rules;
@@ -107,6 +124,18 @@ public class WebhookService {
             log.info("{} delivery={} event={} ignored (no notifiable event)", provider, deliveryId, event);
             return new Result(202, "ignored");
         }
+        Instant oldest = clock.instant().minus(MAX_EVENT_AGE);
+        List<NormalizedEvent> fresh = events.stream()
+                .filter(e -> e.occurredAt() == null || !e.occurredAt().isBefore(oldest))
+                .toList();
+        if (fresh.isEmpty()) {
+            NormalizedEvent first = events.get(0);
+            store.completeDelivery(provider, deliveryId, first.repositoryId(), first.eventType().name(), "STALE", elapsed(start));
+            log.warn("{} delivery={} repo={} event={} dropped: happened at {}, more than {} h ago", provider, deliveryId,
+                    first.repositoryId(), first.eventType(), first.occurredAt(), MAX_EVENT_AGE.toHours());
+            return new Result(202, "stale");
+        }
+        events = fresh;
 
         RuleSet ruleSet = rules.get();
         int queued = 0;

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -110,6 +111,18 @@ class GitHubWebhookAdapterTest {
         assertEquals("Fix bug @everyone", e.title());
         assertEquals("2", e.attr("commitCount"));
         assertEquals("alice", e.actor());
+    }
+
+    @Test
+    void pushTimeIsWhenItWasPushedNotWhenTheCommitWasMade() {
+        // head_commit.timestamp in PUSH is 2026-10-30T02:00Z; the push happened later
+        String unix = PUSH.replace("\"full_name\":\"acme/api\"}", "\"full_name\":\"acme/api\",\"pushed_at\":1793000000}");
+        assertEquals(Instant.ofEpochSecond(1_793_000_000L), adapter.normalize(headers("push", "d1", null),
+                unix.getBytes(StandardCharsets.UTF_8)).get(0).occurredAt());
+        String iso = PUSH.replace("\"full_name\":\"acme/api\"}", "\"full_name\":\"acme/api\",\"pushed_at\":\"2026-11-01T12:00:00Z\"}");
+        assertEquals(Instant.parse("2026-11-01T12:00:00Z"), adapter.normalize(headers("push", "d1", null),
+                iso.getBytes(StandardCharsets.UTF_8)).get(0).occurredAt());
+        assertNull(adapter.normalize(headers("push", "d1", null), PUSH.getBytes(StandardCharsets.UTF_8)).get(0).occurredAt());
     }
 
     @Test

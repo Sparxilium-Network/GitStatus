@@ -128,7 +128,7 @@ public final class MessageFormatter {
             }
         }
         return new DiscordMessage(Sanitizer.truncate(heading, 256), Sanitizer.url(e.url()), description, color,
-                List.copyOf(fields), e.provider(), e.occurredAt());
+                List.copyOf(fields), e.provider(), e.occurredAt() != null ? e.occurredAt() : Instant.now());
     }
 
     private static String orUnknown(String s) {

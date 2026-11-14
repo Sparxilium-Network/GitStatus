@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -178,6 +179,29 @@ class WebhookPipelineTest {
             Thread.sleep(20);
         }
         Thread.sleep(100); // make sure nothing extra arrives
+    }
+
+    private static String pushAt(Instant pushedAt) {
+        return PUSH.replace("\"head_commit\":{\"message\":\"hello @everyone\"}",
+                        "\"head_commit\":{\"message\":\"hello @everyone\",\"timestamp\":\"2020-01-01T00:00:00Z\"}")
+                .replace("\"full_name\":\"acme/api\"}", "\"full_name\":\"acme/api\",\"pushed_at\":" + pushedAt.getEpochSecond() + "}");
+    }
+
+    @Test
+    void oldCommitPushedJustNowIsDelivered() throws Exception {
+        assertEquals("ROUTED:1", deliver("push", "t-1", pushAt(Instant.now().minusSeconds(60)), SECRET).body());
+        awaitSent(1);
+        assertEquals(1, sent.size());
+    }
+
+    @Test
+    void eventOlderThanTheWindowIsDropped() throws Exception {
+        Instant old = Instant.now().minus(WebhookService.MAX_EVENT_AGE).minusSeconds(60);
+        WebhookService.Result r = deliver("push", "t-2", pushAt(old), SECRET);
+        assertEquals(202, r.status());
+        assertEquals("stale", r.body());
+        awaitSent(0);
+        assertTrue(sent.isEmpty());
     }
 
     @Test
