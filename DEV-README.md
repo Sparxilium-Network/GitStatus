@@ -126,7 +126,7 @@ admin TUI 是同一個容器裡另一個 JVM，碰不到 daemon，也不掛載 D
 | SEC-003 | Secret 只從檔案讀取；錯誤訊息只含設定名稱與路徑；Installation token 只在記憶體 |
 | SEC-004 | 不保存 raw body；body 大小上限 `webhook.maxBodyBytes` |
 | SEC-005 | 全域 `MessageRequest.setDefaultMentions(none)` + 每則訊息 `setAllowedMentions(none)` |
-| SEC-006 | `Sanitizer`：移除控制字元、跳脫 Markdown、中和 mention、依 code point 截斷 |
+| SEC-006 | `Sanitizer`：移除控制字元、跳脫 Markdown、中和 mention、依 code point 截斷（不處理的語法見「已知限制」） |
 | SEC-007 | `NormalizedEvent` 只帶白名單欄位；URL 只允許 https |
 | SEC-008 | HTTP 只有 `POST /webhooks/{provider}`、`GET /health`；Discord 無指令 |
 | SEC-009 | DB 檔案 0600；容器以 uid 10001 執行；secrets 唯讀掛載 |
@@ -290,6 +290,40 @@ Secret 以 `printf '%s'` 寫入（無換行、`umask 077`），不出現在指�
 
 - **新增事件**：`EventType` 加列舉值 → provider adapter 正規化 → `GitHubProvider.capabilities` 對應權限 → `MessageFormatter` 各語言措辭 → 測試。
 - **新增 provider（GitLab）**：實作 `GitProvider` 與 `WebhookAdapter` 並註冊為 Spring bean；路由與發送層不需修改。
+
+## 已知限制（設計取捨）
+
+以下是刻意接受的行為，不是缺陷；要改變請先討論語意。
+
+### 通知最多送一次（at-most-once）
+
+- 簽章通過後，`delivery_log` 先寫入 delivery id 才開始處理（`tryRecordDelivery`），之後同一個 id 一律回 `200 duplicate`。
+- 以下情況的通知會遺失，**在 GitHub 按 Redeliver 也補不回來**（會得到 `duplicate`）：
+  - 發送佇列已滿（1000 則）或目的地被標記 `FAILED`：仍回 `202`，`result` 是 `NO_ROUTE` 或較少的 `ROUTED:n`。
+  - 寫入 delivery_log 之後、送出之前 process 結束。
+- 好處是同一個事件不會重複送出，也不需要判斷「部分頻道已送出」的情況。
+
+### 發送佇列只在記憶體
+
+- `NotificationDispatcher` 對每則訊息最多試 4 次，間隔 2、4、8 秒，總共約 14 秒。Discord 中斷更久就放棄（`RETRY_EXHAUSTED`）。
+- 佇列不落地：容器重啟、TUI 的 Restart Service、OOM 時，佇列中的通知直接遺失；關閉時最多等 10 秒。
+- 要保證送達需要外部 Queue（Phase 6）。
+
+### Sanitizer 不處理的語法
+
+`Sanitizer` 擋住 mention（`@everyone`、`<@…>`、`<@&…>`、`<#…>`）與 Markdown 連結 `[文字](網址)`，但以下內容會原樣送到 Discord：
+
+- 裸網址（`https://example.com/login`、`<https://…>`）：Discord 會自動變成可點的連結。
+- Discord 專用標記：時間戳 `<t:…>`、自訂 emoji `<:name:id>`、slash 指令 `</name:id>`。
+- 以 `1.`、`+` 開頭的清單語法。
+
+風險：commit 訊息、PR 標題、分支名稱由 repo 的貢獻者決定。能 push 或開 PR 的人可以讓通知裡出現看起來像官方的釣魚連結。只通知信任的 repo，或提醒頻道成員不要點通知內文裡的連結；embed 標題的連結一律指向 GitHub（`Sanitizer.url` 只接受 https，且是 GitHub 在 payload 產生的 `html_url` 或 `compare` 網址）。
+
+### 去重紀錄只保留 `deliveryLog.retentionDays`（30 天）
+
+- 超過保留期的 delivery id 會被刪除。若有人取得某次 webhook 的完整 body 與 `X-Hub-Signature-256`，30 天後從 GitHub 的 IP 範圍內重送，簽章仍然有效，通知會再送一次。
+- 實際上要同時做到：取得原始請求（GitHub → Cloudflare → 伺服器之間都是 TLS，Recent Deliveries 只有 App 管理者看得到）、從 GitHub hook IP 送出（來源驗證）。重放只會讓舊通知再出現一次，不會改設定或洩漏資料。
+- 尚未實作 SEC-002 選配的 timestamp window（見下方）。
 
 ## 尚未實作
 

@@ -188,6 +188,14 @@ GitHub App 沒有被授權存取它。到 GitHub 的 App 安裝設定中把它�
 **頻道收不到通知**
 到 **System Status** 查看該頻道的發送結果。如果顯示 `FAILED`，通常是 Bot 被移出頻道或缺少權限；修正後在 **Discord Destinations** 選擇該頻道 → **Reset failure state**。
 
+**漏掉通知，在 GitHub 按 Redeliver 也沒有補送**
+這是設計上的取捨：每個 webhook 只處理一次，重送同一個 delivery 會被當成重複而略過。以下情況的通知會遺失：
+- Discord 中斷超過約 15 秒（每則訊息最多重試 3 次）。
+- 服務重啟（包含 **Restart Service**、`setup.sh upgrade`）時還沒送出的通知。
+- 頻道被標記 `FAILED`，或短時間內湧入超過 1000 則通知。
+
+需要確認是否漏掉時，到 GitHub App 的 **Advanced → Recent Deliveries** 對照時間。
+
 **Discord 顯示 `ERROR ... discord-token`**
 `secrets/discord-token` 不存在或無法讀取。在 `deploy/` 目錄執行 `sudo ./setup.sh` 重新輸入 Token。
 
@@ -204,6 +212,9 @@ Webhook secret 不一致。確認 `secrets/github-apps/<App ID>/webhook-secret` 
 
 **Tunnel 相關問題**
 請看 [Cloudflare Tunnel 設定教學](docs/CLOUDFLARE-TUNNEL.md) 的「驗證」與「常見問題」。
+
+**通知裡的網址可以點**
+通知內容（commit 訊息、PR 標題、分支名稱）由 repo 的貢獻者撰寫。服務會擋掉 `@everyone` 等 mention 和 `[文字](網址)` 這種偽裝連結，但**一般網址會原樣顯示**，Discord 會把它變成可點的連結。有 push 或開 PR 權限的人可以藉此放入釣魚連結。只通知你信任的 repo；通知標題的連結一律是 GitHub 的網址。
 
 ## 進一步加強（選用）
 
