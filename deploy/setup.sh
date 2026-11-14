@@ -255,7 +255,7 @@ add_app() {
 
 list_apps() {
   local d id state
-  for d in "$APPS"/*/; do
+  for d in "$APPS"/[0-9]*/; do
     [ -d "$d" ] || continue
     id=$(basename "$d")
     state=""
@@ -273,12 +273,23 @@ app_count() {
 installed() {
   local d
   [ -s "$TOKEN" ] && [ "$(app_count)" -gt 0 ] || return 1
-  for d in "$APPS"/*/; do
+  for d in "$APPS"/[0-9]*/; do
+    [ -d "$d" ] || continue
     [ -s "$d/private-key.pem" ] && [ -s "$d/webhook-secret" ] || return 1
   done
 }
 
 # ---- Upgrade: single-App files from earlier releases ------------------------
+# move_legacy SRC DEST -> moves SRC unless DEST already holds a different file
+move_legacy() {
+  [ -f "$1" ] || return 0
+  if [ -e "$2" ]; then
+    cmp -s "$1" "$2" || fail "Both $1 and $2 exist and differ. Keep the right one, delete the other and run this script again."
+    rm -f -- "$1"
+    return 0
+  fi
+  mv -- "$1" "$2"
+}
 if [ -f "$LEGACY_KEY" ] || [ -f "$LEGACY_HOOK" ]; then
   bold "Moving the GitHub App from the earlier single-App layout"
   echo "  Found $LEGACY_KEY / $LEGACY_HOOK. Each App now has its own directory under $APPS/."
@@ -290,8 +301,8 @@ if [ -f "$LEGACY_KEY" ] || [ -f "$LEGACY_HOOK" ]; then
     read_app_id
   fi
   mkdir -p "$APPS/$APP_ID"
-  [ -f "$LEGACY_KEY" ] && mv -f "$LEGACY_KEY" "$APPS/$APP_ID/private-key.pem"
-  [ -f "$LEGACY_HOOK" ] && mv -f "$LEGACY_HOOK" "$APPS/$APP_ID/webhook-secret"
+  move_legacy "$LEGACY_KEY" "$APPS/$APP_ID/private-key.pem"
+  move_legacy "$LEGACY_HOOK" "$APPS/$APP_ID/webhook-secret"
   ok "Moved to $APPS/$APP_ID/"
 fi
 

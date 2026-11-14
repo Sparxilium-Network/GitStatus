@@ -26,4 +26,10 @@ services:
       # Keep the 127.0.0.1 prefix: a published port bypasses ufw / firewalld.
       - "127.0.0.1:33444:33444"
     mem_limit: 512m
+    # Rejected requests are logged; cap the log so a flood cannot fill the disk.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     restart: unless-stopped
