@@ -13,6 +13,11 @@
 #     discord-token
 #
 # Admin TUI:  docker compose exec bot java -jar /app/gitstatus.jar admin
+
+# Fixed project name. Without it Compose uses the directory name ("deploy"), and another
+# project in a directory with the same name would share containers and the default network.
+name: gitstatus
+
 services:
   bot:
     image: git-discord-notifier:0.1.0

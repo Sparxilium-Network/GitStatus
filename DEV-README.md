@@ -208,6 +208,7 @@ TUI 畫面是逐行從左上角輸出的純文字（`=====` 分隔線、`>` 游�
 GitHub → Cloudflare → 使用者的 cloudflared（主機上）→ 127.0.0.1:33444 → docker-proxy → bot:33444
 ```
 
+- `deploy/docker-compose.yml` 固定 `name: gitstatus`。沒指定時 Compose 用資料夾名稱（`deploy`），同名資料夾的其他專案會共用容器命名空間與預設網路，並互相出現 orphan 警告。舊安裝的容器屬於專案 `deploy`，`setup.sh` 在 `docker compose up` 前用 label（`project=<資料夾名稱>`、`service=bot`、`project.working_dir=$PWD`）找出並移除，不碰其他專案；舊的 `deploy_default` 網路可能仍被其他專案使用，所以不刪。
 - `deploy/docker-compose.yml` 只 publish `127.0.0.1:33444:33444`。Docker publish 的 port 會繞過 ufw / firewalld，所以一定要保留 `127.0.0.1:` 前綴。
 - 容器 log 用 `json-file`，上限 `max-size: 10m` × `max-file: 5`，被掃描時被拒絕請求的 WARN 不會塞滿磁碟。
 - 經由 published port 進來的連線，在容器內看到的對端都是**容器的預設 gateway**（docker-proxy 或 hairpin NAT）。所以 `webhook.trustedProxies` 預設為 `gateway`：從 `/proc/net/route` 讀出預設 gateway，只信任它送來的 `CF-Connecting-IP`。同一個 Docker 網路上的其他容器無法偽造。

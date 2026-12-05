@@ -410,12 +410,27 @@ health() {
   fi
 }
 
+# Before docker-compose.yml set "name: gitstatus", the Compose project was named after this
+# directory (usually "deploy"). That container still holds port $PORT, so remove it. Only ours:
+# the same service name and the same Compose working directory; other projects are not touched.
+remove_old_project_container() {
+  local old ids
+  old=$(basename "$PWD" | tr '[:upper:]' '[:lower:]')
+  [ "$old" != gitstatus ] || return 0
+  ids=$(docker ps -aq     --filter "label=com.docker.compose.project=$old"     --filter "label=com.docker.compose.service=bot"     --filter "label=com.docker.compose.project.working_dir=$PWD")
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086
+  docker rm -f $ids >/dev/null
+  ok "Removed the old container of Compose project '$old' (now 'gitstatus'); data/ and secrets/ are kept"
+}
+
 echo
 if [ "$MODE" = setup ] && ! ask_yes "Start (or restart) the service now?" Y; then
   echo
   echo "  Start it later with:  docker compose up -d --build --force-recreate"
   exit 0
 fi
+remove_old_project_container
 docker compose up -d --build --force-recreate
 printf '  Waiting for http://127.0.0.1:%s/health ' "$PORT"
 for _ in $(seq 1 45); do

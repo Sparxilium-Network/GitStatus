@@ -221,6 +221,13 @@ Webhook secret 不一致。確認 `secrets/github-apps/<App ID>/webhook-secret` 
 **通知裡的網址可以點**
 通知內容（commit 訊息、PR 標題、分支名稱）由 repo 的貢獻者撰寫。服務會擋掉 `@everyone` 等 mention 和 `[文字](網址)` 這種偽裝連結，但**一般網址會原樣顯示**，Discord 會把它變成可點的連結。有 push 或開 PR 權限的人可以藉此放入釣魚連結。只通知你信任的 repo；通知標題的連結一律是 GitHub 的網址。
 
+**出現 `Found orphan containers` 警告，或 `port is already allocated`**
+`deploy/docker-compose.yml` 現在固定使用專案名稱 `gitstatus`。舊版沒有指定，Docker 會用資料夾名稱 `deploy` 當專案名稱；伺服器上別的服務也放在叫 `deploy` 的資料夾時，兩邊會被當成同一個專案，互相出現 orphan 警告，還會共用同一個 Docker 網路。
+
+更新後執行 `sudo ./setup.sh`，它會先移除舊名稱下的這個服務的容器（只移除本服務的，資料和 secret 都保留），再用新名稱啟動。如果你是自己執行 `docker compose up -d` 而看到 `port is already allocated`，請改執行 `sudo ./setup.sh upgrade`。
+
+另一個服務也建議在它自己的 `docker-compose.yml` 最上面加上 `name: <它的名稱>`。
+
 ## 進一步加強（選用）
 
 - **SSH 也走 Cloudflare Tunnel 並用 Cloudflare Access 保護**：設定權限等於 SSH 權限，這樣可以把 22 port 也關掉，並在登入前多一層身分驗證（例如公司帳號 + MFA）。
