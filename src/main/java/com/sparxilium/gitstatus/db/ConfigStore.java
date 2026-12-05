@@ -66,10 +66,9 @@ public class ConfigStore {
     // ---------------------------------------------------------------- destinations
 
     public List<DiscordDestination> destinations() {
-        return jdbc.query("SELECT id, name, guild_id, channel_id, bot_profile, enabled, language, show_commit_message "
-                + "FROM discord_destination ORDER BY name",
+        return jdbc.query("SELECT id, name, guild_id, channel_id, bot_profile, enabled, language FROM discord_destination ORDER BY name",
                 (rs, i) -> new DiscordDestination(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                        rs.getString(5), rs.getInt(6) != 0, Language.fromCode(rs.getString(7)), rs.getInt(8) != 0));
+                        rs.getString(5), rs.getInt(6) != 0, Language.fromCode(rs.getString(7))));
     }
 
     public void addDestination(String name, String guildId, String channelId, Language language) {
@@ -79,10 +78,6 @@ public class ConfigStore {
 
     public void setDestinationLanguage(long id, Language language) {
         mutate(j -> j.update("UPDATE discord_destination SET language = ? WHERE id = ?", language.code(), id));
-    }
-
-    public void setDestinationShowCommitMessage(long id, boolean show) {
-        mutate(j -> j.update("UPDATE discord_destination SET show_commit_message = ? WHERE id = ?", show ? 1 : 0, id));
     }
 
     public void setDestinationEnabled(long id, boolean enabled) {
@@ -246,11 +241,12 @@ public class ConfigStore {
 
     public List<NotificationRule> rules(long repositoryId) {
         List<NotificationRule> out = new ArrayList<>();
-        jdbc.query("SELECT repository_id, event_type, destination_id, enabled FROM notification_rule WHERE repository_id = ?",
+        jdbc.query("SELECT repository_id, event_type, destination_id, enabled, show_commit_message FROM notification_rule "
+                + "WHERE repository_id = ?",
                 rs -> {
                     EventType type = EventType.parse(rs.getString(2));
                     if (type != null) {
-                        out.add(new NotificationRule(rs.getLong(1), type, rs.getLong(3), rs.getInt(4) != 0));
+                        out.add(new NotificationRule(rs.getLong(1), type, rs.getLong(3), rs.getInt(4) != 0, rs.getInt(5) != 0));
                     }
                 }, repositoryId);
         return out;
@@ -258,12 +254,22 @@ public class ConfigStore {
 
     /** Replaces all rules of a repository with the given enabled (event, destination) pairs. */
     public void saveRules(long repositoryId, Map<Long, Set<EventType>> enabledByDestination) {
+        saveRules(repositoryId, enabledByDestination, Set.of());
+    }
+
+    /**
+     * Replaces all rules of a repository with the given enabled (event, destination) pairs.
+     *
+     * @param pushWithoutCommitMessage destinations whose PUSH rule leaves out the commit message
+     */
+    public void saveRules(long repositoryId, Map<Long, Set<EventType>> enabledByDestination, Set<Long> pushWithoutCommitMessage) {
         mutate(j -> {
             j.update("DELETE FROM notification_rule WHERE repository_id = ?", repositoryId);
             for (Map.Entry<Long, Set<EventType>> e : enabledByDestination.entrySet()) {
                 for (EventType type : e.getValue()) {
-                    j.update("INSERT INTO notification_rule (repository_id, event_type, destination_id, enabled) VALUES (?, ?, ?, 1)",
-                            repositoryId, type.name(), e.getKey());
+                    boolean show = type != EventType.PUSH || !pushWithoutCommitMessage.contains(e.getKey());
+                    j.update("INSERT INTO notification_rule (repository_id, event_type, destination_id, enabled, show_commit_message) "
+                            + "VALUES (?, ?, ?, 1, ?)", repositoryId, type.name(), e.getKey(), show ? 1 : 0);
                 }
             }
         });

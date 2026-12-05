@@ -146,14 +146,15 @@ public class WebhookService {
         NormalizedEvent last = null;
         for (NormalizedEvent e : events) {
             last = e;
-            List<DiscordDestination> destinations = ruleSet.destinations(e.provider(), credential, e.installationId(), e.repositoryId(), e.eventType());
+            List<RuleSet.Route> destinations = ruleSet.destinations(e.provider(), credential, e.installationId(), e.repositoryId(), e.eventType());
             if (destinations.isEmpty()) {
                 continue;
             }
             Map<MessageStyle, DiscordMessage> messages = new HashMap<>();
             String context = provider + " delivery=" + deliveryId + " repo=" + e.repositoryId() + " " + e.eventType();
-            for (DiscordDestination d : destinations) {
-                DiscordMessage message = messages.computeIfAbsent(new MessageStyle(d.language(), d.showCommitMessage()),
+            for (RuleSet.Route route : destinations) {
+                DiscordDestination d = route.destination();
+                DiscordMessage message = messages.computeIfAbsent(new MessageStyle(d.language(), route.showCommitMessage()),
                         s -> MessageFormatter.format(e, s.language(), s.showCommitMessage()));
                 if (dispatcher.enqueue(d, message, context)) {
                     queued++;

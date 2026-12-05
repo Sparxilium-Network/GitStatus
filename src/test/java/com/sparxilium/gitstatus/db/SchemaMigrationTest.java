@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -58,15 +59,42 @@ class SchemaMigrationTest {
         assertEquals(Language.EN, store.destinations().get(0).language());
         store.setDestinationLanguage(store.destinations().get(0).id(), Language.ZH_TW);
         assertEquals(Language.ZH_TW, store.destinations().get(0).language());
-        assertTrue(store.destinations().get(0).showCommitMessage());
-        store.setDestinationShowCommitMessage(store.destinations().get(0).id(), false);
-        assertFalse(store.destinations().get(0).showCommitMessage());
 
         assertNull(store.installations("github").get(0).appId());
         assertEquals(1, store.installationsWithoutApp("github"));
         store.assignInstallationsWithoutApp("github", "1234567");
         assertEquals("1234567", store.installations("github").get(0).appId());
         assertEquals(InstallationStatus.SELECTED, store.installations("github").get(0).status());
+        assertEquals(SchemaInitializer.SCHEMA_VERSION, jdbc.queryForObject("PRAGMA user_version", Integer.class));
+    }
+
+    @Test
+    void version2CommitMessageSettingMovesFromTheChannelToItsPushRules() throws Exception {
+        String db = tmp.resolve("v2.db").toString();
+        DriverManagerDataSource ds = new DriverManagerDataSource("jdbc:sqlite:" + db);
+        JdbcTemplate jdbc = new JdbcTemplate(ds);
+        new SchemaInitializer(jdbc, settings(db)).afterPropertiesSet();
+        // turn the database back into version 2: the setting was a column of discord_destination
+        jdbc.execute("ALTER TABLE notification_rule DROP COLUMN show_commit_message");
+        jdbc.execute("ALTER TABLE discord_destination ADD COLUMN show_commit_message INTEGER NOT NULL DEFAULT 1");
+        jdbc.execute("PRAGMA user_version = 2");
+        jdbc.update("INSERT INTO provider_installation (provider, external_id, owner, type, status, updated_at) "
+                + "VALUES ('github', '7', 'acme', 'Organization', 'SELECTED', 'x')");
+        jdbc.update("INSERT INTO repository (installation_id, external_repo_id, full_name, visibility, updated_at) "
+                + "VALUES (1, '42', 'acme/api', 'PRIVATE', 'x')");
+        jdbc.update("INSERT INTO discord_destination (name, channel_id, created_at, show_commit_message) VALUES "
+                + "('hide', '111111111111111111', 'x', 0), ('show', '222222222222222222', 'x', 1)");
+        jdbc.update("INSERT INTO notification_rule (repository_id, event_type, destination_id) VALUES "
+                + "(1, 'PUSH', 1), (1, 'PR_OPENED', 1), (1, 'PUSH', 2)");
+
+        new SchemaInitializer(jdbc, settings(db)).afterPropertiesSet();
+
+        ConfigStore store = new ConfigStore(jdbc, new TransactionTemplate(new DataSourceTransactionManager(ds)));
+        Map<String, Boolean> show = new java.util.HashMap<>();
+        store.rules(1).forEach(r -> show.put(r.destinationId() + ":" + r.eventType(), r.showCommitMessage()));
+        assertEquals(Map.of("1:PUSH", false, "1:PR_OPENED", true, "2:PUSH", true), show);
+        assertFalse(jdbc.queryForList("SELECT name FROM pragma_table_info('discord_destination')", String.class)
+                .contains("show_commit_message"));
         assertEquals(SchemaInitializer.SCHEMA_VERSION, jdbc.queryForObject("PRAGMA user_version", Integer.class));
     }
 

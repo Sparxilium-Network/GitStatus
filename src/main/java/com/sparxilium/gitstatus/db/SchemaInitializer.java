@@ -102,7 +102,7 @@ public class SchemaInitializer implements InitializingBean {
      * To change the schema: update schema.sql (new databases), raise this number and add an
      * {@code if (from < N)} step to {@link #migrate} (existing databases).
      */
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
 
     /** Upgrades an existing database; CREATE TABLE IF NOT EXISTS does not add new columns to it. */
     private void migrate(int from) {
@@ -111,8 +111,15 @@ public class SchemaInitializer implements InitializingBean {
             addColumnIfMissing("discord_destination", "language", "TEXT NOT NULL DEFAULT 'en'");
             addColumnIfMissing("provider_installation", "app_id", "TEXT");
         }
-        if (from < 2) {
-            addColumnIfMissing("discord_destination", "show_commit_message", "INTEGER NOT NULL DEFAULT 1");
+        // v2 put show_commit_message on discord_destination; v3 moves it to each PUSH rule (per repository)
+        if (from < 3) {
+            addColumnIfMissing("notification_rule", "show_commit_message", "INTEGER NOT NULL DEFAULT 1");
+            if (columnExists("discord_destination", "show_commit_message")) {
+                jdbc.update("UPDATE notification_rule SET show_commit_message = (SELECT d.show_commit_message "
+                        + "FROM discord_destination d WHERE d.id = notification_rule.destination_id) WHERE event_type = 'PUSH'");
+                jdbc.execute("ALTER TABLE discord_destination DROP COLUMN show_commit_message");
+                log.info("Database migrated: moved discord_destination.show_commit_message to notification_rule");
+            }
         }
         if (from < SCHEMA_VERSION) {
             jdbc.execute("PRAGMA user_version = " + SCHEMA_VERSION);
@@ -120,9 +127,12 @@ public class SchemaInitializer implements InitializingBean {
         }
     }
 
+    private boolean columnExists(String table, String column) {
+        return jdbc.queryForList("SELECT name FROM pragma_table_info(?)", String.class, table).contains(column);
+    }
+
     private void addColumnIfMissing(String table, String column, String definition) {
-        boolean exists = jdbc.queryForList("SELECT name FROM pragma_table_info(?)", String.class, table).contains(column);
-        if (!exists) {
+        if (!columnExists(table, column)) {
             jdbc.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
             log.info("Database migrated: added {}.{}", table, column);
         }

@@ -3,6 +3,7 @@ package com.sparxilium.gitstatus.tui;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,12 +22,24 @@ import com.sparxilium.gitstatus.provider.GitProvider.Availability;
 /**
  * 5.5 Repository event settings: Repository × Event × Destination. Events are listed under their
  * category; Space on a category turns all of its available events on or off. Left/Right switches the
- * destination being edited; S saves all destinations in one transaction.
+ * destination being edited; S saves all destinations in one transaction. Push has two rows, with and
+ * without the commit message; at most one of them is on.
  */
 final class RepoEventsScreen extends Tui.View {
 
-    /** A list row: a category heading (event == null) or one event. */
-    private record Row(String category, EventType event) {
+    /**
+     * A list row: a category heading (event == null) or one event.
+     *
+     * @param commitMessage PUSH rows only: whether this row is the variant with the commit message
+     */
+    private record Row(String category, EventType event, Boolean commitMessage) {
+
+        String label() {
+            if (commitMessage == null) {
+                return event.label();
+            }
+            return event.label() + (commitMessage ? " (with commit message)" : " (without commit message)");
+        }
     }
 
     private static final List<Row> ROWS = buildRows();
@@ -39,6 +52,8 @@ final class RepoEventsScreen extends Tui.View {
 
     private List<DiscordDestination> destinations;
     private final Map<Long, Set<EventType>> pending = new HashMap<>();
+    /** Destinations whose push rule leaves out the commit message. */
+    private final Set<Long> pushWithoutCommitMessage = new HashSet<>();
     private Map<EventType, Availability> capabilities;
     private int destIndex;
     private boolean dirty;
@@ -69,6 +84,9 @@ final class RepoEventsScreen extends Tui.View {
         for (NotificationRule rule : store.rules(repo.id())) {
             if (rule.enabled() && pending.containsKey(rule.destinationId())) {
                 pending.get(rule.destinationId()).add(rule.eventType());
+                if (rule.eventType() == EventType.PUSH && !rule.showCommitMessage()) {
+                    pushWithoutCommitMessage.add(rule.destinationId());
+                }
             }
         }
         tui.show(this);
@@ -83,16 +101,21 @@ final class RepoEventsScreen extends Tui.View {
         String lastCategory = null;
         for (EventType type : EventType.values()) {
             if (!type.category().equals(lastCategory)) {
-                rows.add(new Row(type.category(), null));
+                rows.add(new Row(type.category(), null, null));
                 lastCategory = type.category();
             }
-            rows.add(new Row(type.category(), type));
+            if (type == EventType.PUSH) {
+                rows.add(new Row(type.category(), type, true));
+                rows.add(new Row(type.category(), type, false));
+            } else {
+                rows.add(new Row(type.category(), type, null));
+            }
         }
         return List.copyOf(rows);
     }
 
     private static List<EventType> eventsIn(String category) {
-        return ROWS.stream().filter(r -> r.event() != null && r.category().equals(category)).map(Row::event).toList();
+        return ROWS.stream().filter(r -> r.event() != null && r.category().equals(category)).map(Row::event).distinct().toList();
     }
 
     private Availability availability(EventType type) {
@@ -129,7 +152,7 @@ final class RepoEventsScreen extends Tui.View {
                 rows.add(box + row.category() + (anyAvailable ? "" : "   (" + availability(events.get(0)).reason() + ")"));
             } else {
                 Availability a = availability(row.event());
-                rows.add("    " + Tui.checkbox(enabled.contains(row.event())) + row.event().label()
+                rows.add("    " + Tui.checkbox(isOn(row, enabled)) + row.label()
                         + (a == Availability.AVAILABLE ? "" : "   (" + a.reason() + ")"));
             }
         }
@@ -147,6 +170,8 @@ final class RepoEventsScreen extends Tui.View {
             Row row = ROWS.get(cursor);
             if (row.event() == null) {
                 toggleCategory(row.category());
+            } else if (row.commitMessage() != null) {
+                togglePush(row, row.commitMessage());
             } else {
                 toggle(row.event());
             }
@@ -166,6 +191,37 @@ final class RepoEventsScreen extends Tui.View {
             return dirty && !tui.confirm("Unsaved changes", "Discard unsaved changes?");
         }
         return true;
+    }
+
+    private boolean isOn(Row row, Set<EventType> enabled) {
+        if (!enabled.contains(row.event())) {
+            return false;
+        }
+        return row.commitMessage() == null
+                || row.commitMessage() != pushWithoutCommitMessage.contains(currentDestination().id());
+    }
+
+    /** Turns push on in the row's variant, or off when that variant is already on. */
+    private void togglePush(Row row, boolean withCommitMessage) {
+        Set<EventType> set = pending.get(currentDestination().id());
+        long id = currentDestination().id();
+        if (isOn(row, set)) {
+            set.remove(EventType.PUSH);
+        } else {
+            Availability a = availability(EventType.PUSH);
+            if (!set.contains(EventType.PUSH) && a != Availability.AVAILABLE) {
+                message = EventType.PUSH.label() + ": " + a.reason();
+                return;
+            }
+            set.add(EventType.PUSH);
+            if (withCommitMessage) {
+                pushWithoutCommitMessage.remove(id);
+            } else {
+                pushWithoutCommitMessage.add(id);
+            }
+        }
+        dirty = true;
+        message = "Unsaved changes";
     }
 
     private void toggle(EventType type) {
@@ -203,7 +259,7 @@ final class RepoEventsScreen extends Tui.View {
 
     private void save() {
         try {
-            store.saveRules(repo.id(), pending);
+            store.saveRules(repo.id(), pending, pushWithoutCommitMessage);
             dirty = false;
             message = "Saved (the daemon applies the new rules automatically)";
         } catch (RuntimeException e) {

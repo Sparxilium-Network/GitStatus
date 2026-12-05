@@ -1,6 +1,7 @@
 package com.sparxilium.gitstatus.tui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -40,9 +41,11 @@ import com.sparxilium.gitstatus.provider.GitProvider;
 class RepoEventsScreenTest {
 
     // row positions: categories are rows of their own
-    private static final int PULL_REQUEST = 2;
-    private static final int PR_OPENED = 3;
-    private static final int SECURITY = 13;
+    private static final int PUSH_WITH_MESSAGE = 1;
+    private static final int PUSH_WITHOUT_MESSAGE = 2;
+    private static final int PULL_REQUEST = 3;
+    private static final int PR_OPENED = 4;
+    private static final int SECURITY = 14;
 
     @TempDir
     Path tmp;
@@ -147,6 +150,28 @@ class RepoEventsScreenTest {
         keys(PULL_REQUEST, " ", "s", KeyType.Escape);
         open();
         assertEquals(EnumSet.of(EventType.PUSH), savedRules());
+    }
+
+    @Test
+    void pushIsEitherWithOrWithoutTheCommitMessage() {
+        // turn on the variant without the message, then switch to the one with it, then back
+        keys(PUSH_WITHOUT_MESSAGE, " ", "s", KeyType.Escape);
+        open();
+        assertEquals(EnumSet.of(EventType.PUSH), savedRules());
+        assertFalse(store.rules(repo.id()).get(0).showCommitMessage());
+        assertTrue(screen().contains("    [ ] Push (with commit message)"), screen());
+        assertTrue(screen().contains("    [*] Push (without commit message)"), screen());
+
+        keys(PUSH_WITH_MESSAGE, " ", "s", KeyType.Escape);
+        open();
+        assertTrue(store.rules(repo.id()).get(0).showCommitMessage());
+        assertTrue(screen().contains("    [*] Push (with commit message)"), screen());
+        assertTrue(screen().contains("    [ ] Push (without commit message)"), screen());
+
+        // Space on the variant that is on turns push off
+        keys(PUSH_WITH_MESSAGE, " ", "s", KeyType.Escape);
+        open();
+        assertEquals(EnumSet.noneOf(EventType.class), savedRules());
     }
 
     @Test

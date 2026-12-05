@@ -61,7 +61,6 @@ GitHub 傳來一個事件時，**下面四個條件都成立**才會送到某個
 |---|---|
 | `Send test message` | 送一則測試訊息。新增後建議先試一次 |
 | `Notification language` | 改通知語言 |
-| `Push: commit message: shown` / `hidden` | 切換 push 通知是否顯示最新一筆 commit 的訊息（第一行）。預設顯示；隱藏後只留分支、執行者、commit 數與比較連結。只影響這個頻道 |
 | `Disable` / `Enable` | 暫停或恢復這個頻道的所有通知，設定會保留 |
 | `Reset failure state` | 清除送信失敗的紀錄（例如修好 Bot 權限之後） |
 | `Delete` | 刪除頻道，**連同所有 repo 對這個頻道的事件設定** |
@@ -96,7 +95,8 @@ Subscription : enabled
 Destination  : < Acme / #dev >  (1/3)
 
   [*] Code
-      [*] Push
+      [*] Push (with commit message)
+      [ ] Push (without commit message)
 > [-] Pull Request
       [*] Opened
       [ ] Merged
@@ -109,6 +109,11 @@ Destination  : < Acme / #dev >  (1/3)
 
 - **`Destination`** 是目前正在設定的頻道。用 `Left` / `Right` 切換頻道，每個頻道的勾選是分開的。
 - **事件那一列按 `Space`**：開關單一事件。
+- **Push 有兩列，最多只能勾一列**：
+  - `with commit message`：通知顯示最新一筆 commit 的訊息（第一行）。
+  - `without commit message`：只顯示分支、執行者、commit 數和比較連結。
+
+  勾另一列會直接切換過去；在已勾的那一列按 `Space` 會關閉 Push。每個 repo、每個頻道分開設定。
 - **分類那一列按 `Space`**：一次開關整個分類。分類的勾選框代表：
   - `[*]`：整個分類都開
   - `[-]`：只開了一部分

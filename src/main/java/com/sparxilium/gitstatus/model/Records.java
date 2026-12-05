@@ -7,8 +7,7 @@ public final class Records {
     }
 
     public record DiscordDestination(long id, String name, String guildId, String channelId,
-                                     String botProfile, boolean enabled, Language language,
-                                     boolean showCommitMessage) {
+                                     String botProfile, boolean enabled, Language language) {
     }
 
     public record DestinationHealth(long destinationId, String status, String lastError,
@@ -28,7 +27,9 @@ public final class Records {
                                    boolean subscribed) {
     }
 
-    public record NotificationRule(long repositoryId, EventType eventType, long destinationId, boolean enabled) {
+    /** @param showCommitMessage PUSH only: false leaves the head commit message out */
+    public record NotificationRule(long repositoryId, EventType eventType, long destinationId, boolean enabled,
+                                   boolean showCommitMessage) {
     }
 
     public record DeliveryLogEntry(String provider, String deliveryId, String providerEvent, String repoId,

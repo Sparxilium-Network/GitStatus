@@ -166,7 +166,12 @@ docker compose exec bot java -jar /app/gitstatus.jar admin
 
 ### Push 通知不顯示 commit 訊息
 
-在 **Discord Destinations** 選擇該頻道 → **Push: commit message: shown**，切換成 `hidden`。之後這個頻道的 push 通知只顯示分支、執行者和 commit 數，不顯示 commit 訊息；再選一次可以改回來。每個頻道分開設定，預設顯示。
+在 **Repositories / Notification Rules** 選擇 repo，進入事件設定。Push 分成兩列：
+
+- `Push (with commit message)`：顯示最新一筆 commit 的訊息。
+- `Push (without commit message)`：只顯示分支、執行者和 commit 數。
+
+用 `Left` / `Right` 切到要設定的頻道，勾選其中一列，再按 `S` 儲存。每個 repo、每個頻道分開設定。
 
 ## 常見問題
 

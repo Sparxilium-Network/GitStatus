@@ -11,7 +11,7 @@ import com.sparxilium.gitstatus.model.Records.DiscordDestination;
  * Only contains routes that are fully active (installation selected and assigned to an App, repository accessible and
  * subscribed, rule enabled, destination enabled).
  */
-public record RuleSet(long revision, Map<RepoKey, Map<EventType, List<DiscordDestination>>> routes) {
+public record RuleSet(long revision, Map<RepoKey, Map<EventType, List<Route>>> routes) {
 
     public static final RuleSet EMPTY = new RuleSet(-1, Map.of());
 
@@ -22,12 +22,20 @@ public record RuleSet(long revision, Map<RepoKey, Map<EventType, List<DiscordDes
     public record RepoKey(String provider, String appId, String installationId, String repositoryId) {
     }
 
-    public List<DiscordDestination> destinations(String provider, String appId, String installationId, String repositoryId,
+    /**
+     * One destination of a route.
+     *
+     * @param showCommitMessage from the repository's PUSH rule for this destination; true for other events
+     */
+    public record Route(DiscordDestination destination, boolean showCommitMessage) {
+    }
+
+    public List<Route> destinations(String provider, String appId, String installationId, String repositoryId,
                                                  EventType type) {
         if (appId == null) {
             return List.of();
         }
-        Map<EventType, List<DiscordDestination>> byEvent = routes.get(new RepoKey(provider, appId, installationId, repositoryId));
+        Map<EventType, List<Route>> byEvent = routes.get(new RepoKey(provider, appId, installationId, repositoryId));
         if (byEvent == null) {
             return List.of();
         }

@@ -16,7 +16,7 @@ import com.sparxilium.gitstatus.model.Records.DiscordDestination;
 
 class NotificationDispatcherTest {
 
-    private static final DiscordDestination DEST = new DiscordDestination(1, "dev", "1", "2", "default", true, Language.EN, true);
+    private static final DiscordDestination DEST = new DiscordDestination(1, "dev", "1", "2", "default", true, Language.EN);
     private static final DiscordMessage MESSAGE = new DiscordMessage("t", null, null, 0, List.of(), null, Instant.now());
 
     @Test

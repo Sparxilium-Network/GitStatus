@@ -234,8 +234,8 @@ class WebhookPipelineTest {
 
     @Test
     void commitMessageIsHiddenOnlyWhereTurnedOff() throws Exception {
-        store.saveRules(repo.id(), Map.of(build.id(), EnumSet.of(EventType.PUSH), alerts.id(), EnumSet.of(EventType.PUSH)));
-        store.setDestinationShowCommitMessage(alerts.id(), false);
+        store.saveRules(repo.id(), Map.of(build.id(), EnumSet.of(EventType.PUSH), alerts.id(), EnumSet.of(EventType.PUSH)),
+                java.util.Set.of(alerts.id()));
         holder.reloadIfChanged();
         deliver("push", "d-10", PUSH, SECRET);
         awaitSent(2);

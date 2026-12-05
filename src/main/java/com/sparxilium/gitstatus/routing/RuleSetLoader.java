@@ -13,6 +13,7 @@ import com.sparxilium.gitstatus.model.EventType;
 import com.sparxilium.gitstatus.model.Language;
 import com.sparxilium.gitstatus.model.Records.DiscordDestination;
 import com.sparxilium.gitstatus.routing.RuleSet.RepoKey;
+import com.sparxilium.gitstatus.routing.RuleSet.Route;
 
 /** Builds and validates a {@link RuleSet} from the database. */
 @Component
@@ -20,7 +21,7 @@ public class RuleSetLoader {
 
     private static final String ROUTES_SQL = """
             SELECT pi.provider, pi.app_id, pi.external_id, r.external_repo_id, nr.event_type,
-                   d.id, d.name, d.guild_id, d.channel_id, d.bot_profile, d.language, d.show_commit_message
+                   d.id, d.name, d.guild_id, d.channel_id, d.bot_profile, d.language, nr.show_commit_message
             FROM notification_rule nr
             JOIN repository r             ON r.id = nr.repository_id AND r.accessible = 1
             JOIN subscription s           ON s.repository_id = r.id AND s.enabled = 1
@@ -44,7 +45,8 @@ public class RuleSetLoader {
         }
     }
 
-    private record Row(String provider, String appId, String installationId, String repoId, String eventType, DiscordDestination dest) {
+    private record Row(String provider, String appId, String installationId, String repoId, String eventType,
+                       DiscordDestination dest, boolean showCommitMessage) {
     }
 
     /**
@@ -56,8 +58,8 @@ public class RuleSetLoader {
             long before = store.revision();
             List<Row> rows = jdbc.query(ROUTES_SQL, (rs, i) -> new Row(rs.getString(1), rs.getString(2), rs.getString(3),
                     rs.getString(4), rs.getString(5), new DiscordDestination(rs.getLong(6), rs.getString(7), rs.getString(8),
-                            rs.getString(9), rs.getString(10), true, Language.fromCode(rs.getString(11)),
-                            rs.getInt(12) != 0)));
+                            rs.getString(9), rs.getString(10), true, Language.fromCode(rs.getString(11))),
+                    rs.getInt(12) != 0));
             long after = store.revision();
             if (before == after) {
                 return build(after, rows);
@@ -67,7 +69,7 @@ public class RuleSetLoader {
     }
 
     private static RuleSet build(long revision, List<Row> rows) {
-        Map<RepoKey, Map<EventType, List<DiscordDestination>>> routes = new HashMap<>();
+        Map<RepoKey, Map<EventType, List<Route>>> routes = new HashMap<>();
         for (Row row : rows) {
             EventType type = EventType.parse(row.eventType());
             if (type == null) {
@@ -81,12 +83,12 @@ public class RuleSetLoader {
             }
             routes.computeIfAbsent(new RepoKey(row.provider(), row.appId(), row.installationId(), row.repoId()), k -> new HashMap<>())
                     .computeIfAbsent(type, k -> new ArrayList<>())
-                    .add(row.dest());
+                    .add(new Route(row.dest(), row.showCommitMessage()));
         }
         // freeze
-        Map<RepoKey, Map<EventType, List<DiscordDestination>>> frozen = new HashMap<>();
+        Map<RepoKey, Map<EventType, List<Route>>> frozen = new HashMap<>();
         routes.forEach((k, v) -> {
-            Map<EventType, List<DiscordDestination>> m = new HashMap<>();
+            Map<EventType, List<Route>> m = new HashMap<>();
             v.forEach((t, l) -> m.put(t, List.copyOf(l)));
             frozen.put(k, Map.copyOf(m));
         });
