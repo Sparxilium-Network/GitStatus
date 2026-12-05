@@ -1,6 +1,7 @@
 package com.sparxilium.gitstatus.db;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,6 +58,9 @@ class SchemaMigrationTest {
         assertEquals(Language.EN, store.destinations().get(0).language());
         store.setDestinationLanguage(store.destinations().get(0).id(), Language.ZH_TW);
         assertEquals(Language.ZH_TW, store.destinations().get(0).language());
+        assertTrue(store.destinations().get(0).showCommitMessage());
+        store.setDestinationShowCommitMessage(store.destinations().get(0).id(), false);
+        assertFalse(store.destinations().get(0).showCommitMessage());
 
         assertNull(store.installations("github").get(0).appId());
         assertEquals(1, store.installationsWithoutApp("github"));

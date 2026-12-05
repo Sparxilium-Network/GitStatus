@@ -3,7 +3,7 @@ package com.sparxilium.gitstatus.webhook;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -29,6 +29,10 @@ import com.sparxilium.gitstatus.routing.RuleSet;
 public class WebhookService {
 
     private static final Logger log = LoggerFactory.getLogger(WebhookService.class);
+
+    /** Destinations with the same style share one formatted message. */
+    private record MessageStyle(Language language, boolean showCommitMessage) {
+    }
 
     public record Result(int status, String body) {
     }
@@ -146,10 +150,11 @@ public class WebhookService {
             if (destinations.isEmpty()) {
                 continue;
             }
-            Map<Language, DiscordMessage> messages = new EnumMap<>(Language.class);
+            Map<MessageStyle, DiscordMessage> messages = new HashMap<>();
             String context = provider + " delivery=" + deliveryId + " repo=" + e.repositoryId() + " " + e.eventType();
             for (DiscordDestination d : destinations) {
-                DiscordMessage message = messages.computeIfAbsent(d.language(), lang -> MessageFormatter.format(e, lang));
+                DiscordMessage message = messages.computeIfAbsent(new MessageStyle(d.language(), d.showCommitMessage()),
+                        s -> MessageFormatter.format(e, s.language(), s.showCommitMessage()));
                 if (dispatcher.enqueue(d, message, context)) {
                     queued++;
                 }

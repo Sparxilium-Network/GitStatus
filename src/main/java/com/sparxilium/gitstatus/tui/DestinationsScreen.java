@@ -171,10 +171,11 @@ final class DestinationsScreen extends Tui.View {
                 + (h != null && h.lastSuccessAt() != null ? "\nLast success: " + h.lastSuccessAt() : "");
         String test = "Send test message";
         String language = "Notification language: " + d.language().displayName();
+        String commitMessage = "Push: commit message: " + (d.showCommitMessage() ? "shown" : "hidden");
         String toggle = d.enabled() ? "Disable" : "Enable";
         String reset = "Reset failure state";
         String delete = "Delete";
-        String action = tui.choose(d.name(), detail, List.of(test, language, toggle, reset, delete));
+        String action = tui.choose(d.name(), detail, List.of(test, language, commitMessage, toggle, reset, delete));
         if (action == null) {
             return;
         }
@@ -186,6 +187,10 @@ final class DestinationsScreen extends Tui.View {
                 if (chosen != null && chosen != d.language()) {
                     store.setDestinationLanguage(d.id(), chosen);
                 }
+            } else if (action.equals(commitMessage)) {
+                store.setDestinationShowCommitMessage(d.id(), !d.showCommitMessage());
+                message = (d.showCommitMessage() ? "Hiding" : "Showing") + " commit messages in push notifications to \""
+                        + d.name() + "\"";
             } else if (action.equals(toggle)) {
                 store.setDestinationEnabled(d.id(), !d.enabled());
             } else if (action.equals(reset)) {

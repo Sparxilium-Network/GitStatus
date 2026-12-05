@@ -66,9 +66,10 @@ public class ConfigStore {
     // ---------------------------------------------------------------- destinations
 
     public List<DiscordDestination> destinations() {
-        return jdbc.query("SELECT id, name, guild_id, channel_id, bot_profile, enabled, language FROM discord_destination ORDER BY name",
+        return jdbc.query("SELECT id, name, guild_id, channel_id, bot_profile, enabled, language, show_commit_message "
+                + "FROM discord_destination ORDER BY name",
                 (rs, i) -> new DiscordDestination(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                        rs.getString(5), rs.getInt(6) != 0, Language.fromCode(rs.getString(7))));
+                        rs.getString(5), rs.getInt(6) != 0, Language.fromCode(rs.getString(7)), rs.getInt(8) != 0));
     }
 
     public void addDestination(String name, String guildId, String channelId, Language language) {
@@ -78,6 +79,10 @@ public class ConfigStore {
 
     public void setDestinationLanguage(long id, Language language) {
         mutate(j -> j.update("UPDATE discord_destination SET language = ? WHERE id = ?", language.code(), id));
+    }
+
+    public void setDestinationShowCommitMessage(long id, boolean show) {
+        mutate(j -> j.update("UPDATE discord_destination SET show_commit_message = ? WHERE id = ?", show ? 1 : 0, id));
     }
 
     public void setDestinationEnabled(long id, boolean enabled) {

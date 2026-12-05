@@ -1,4 +1,4 @@
--- Schema v1. Statements are separated by ';' and applied idempotently on startup.
+-- Schema v2. Statements are separated by ';' and applied idempotently on startup.
 
 CREATE TABLE IF NOT EXISTS configuration_state (
     id          INTEGER PRIMARY KEY CHECK (id = 1),
@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS discord_destination (
     enabled     INTEGER NOT NULL DEFAULT 1,
     created_at  TEXT    NOT NULL,
     -- notification language: 'en' or 'zh-TW'
-    language    TEXT    NOT NULL DEFAULT 'en'
+    language    TEXT    NOT NULL DEFAULT 'en',
+    -- 0: push notifications leave out the head commit message (schema v2)
+    show_commit_message INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS provider_installation (

@@ -164,6 +164,10 @@ docker compose exec bot java -jar /app/gitstatus.jar admin
 
 在 **Discord Destinations** 選擇該頻道 → **Notification language** → 選擇新的語言。
 
+### Push 通知不顯示 commit 訊息
+
+在 **Discord Destinations** 選擇該頻道 → **Push: commit message: shown**，切換成 `hidden`。之後這個頻道的 push 通知只顯示分支、執行者和 commit 數，不顯示 commit 訊息；再選一次可以改回來。每個頻道分開設定，預設顯示。
+
 ## 常見問題
 
 **`curl http://127.0.0.1:33444/health` 連不到（`Could not connect`）**

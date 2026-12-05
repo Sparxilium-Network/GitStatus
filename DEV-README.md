@@ -64,7 +64,7 @@ Admin TUI ──▶ ConfigStore.mutate (transaction + revision+1) ──▶ SQLi
 | 表 | 用途 |
 |---|---|
 | `configuration_state` | 單列，`revision` 供 daemon 偵測設定變更 |
-| `discord_destination` | 目的地：guild / channel、`bot_profile`、`enabled`、`language`（`en` / `zh-TW`） |
+| `discord_destination` | 目的地：guild / channel、`bot_profile`、`enabled`、`language`（`en` / `zh-TW`）、`show_commit_message`（0 時 push 通知不帶 commit 訊息，schema v2） |
 | `provider_installation` | GitHub Installation；`status` = `SELECTED` / `AVAILABLE` / `REVOKED`；權限與訂閱事件 JSON |
 | `repository` | Repo 快取；API 不再回傳時 `accessible = 0` |
 | `subscription` | Repo 是否啟用通知 |
@@ -95,7 +95,8 @@ admin TUI 是同一個容器裡另一個 JVM，碰不到 daemon，也不掛載 D
 ## 通知語言
 
 - `Language` enum：`EN`（`en`）、`ZH_TW`（`zh-TW`）；未知代碼回退為 `EN`。
-- 語言設定在每個 destination 上；`WebhookService` 針對同一事件，每種語言只格式化一次。
+- 語言設定在每個 destination 上；`WebhookService` 針對同一事件，每種「語言 × 是否顯示 commit 訊息」組合（`MessageStyle`）只格式化一次。
+- `show_commit_message = 0` 時，`MessageFormatter` 把 push 的 description（head commit 訊息第一行）拿掉；其他事件不受影響。
 - `MessageFormatter` 的所有措辭集中在 `Texts` record（每種語言一份）；資料值（repo、分支、標題）不翻譯，且一律先經 `Sanitizer`。
 - 新增語言：在 `Language` 加列舉值 → 在 `MessageFormatter` 加一份 `Texts` 並接到 `texts()` → 補 `MessageFormatterTest`。
 - 伺服器端（TUI、log、錯誤訊息）一律英文。
@@ -280,7 +281,8 @@ Secret 以 `printf '%s'` 寫入（無換行、`umask 077`），不出現在指�
 
 - 版本比程式支援的新：丟出 `StartupCheckException`，拒絕啟動（避免舊版用看不懂的設定或 schema 執行）。
 - `config.version` 缺少：視為版本 1 之前的檔案，照常啟動並記 `Setup:` WARN，提醒執行 `setup.sh`。新增的設定在 `application.properties` 一律要有預設值，舊檔案才能繼續使用。
-- 資料庫 `user_version` 為 0（版本化之前建立）：套用 `from < 1` 的補欄位步驟後設為 1。
+- 資料庫 `user_version` 為 0（版本化之前建立）：套用 `from < 1` 的補欄位步驟。
+- 目前 schema 版本為 2：`from < 2` 加上 `discord_destination.show_commit_message`（預設 1，維持原本行為）。
 
 **新增或更名 config 設定**：`config.conf.example` 與 `application.properties`（預設值）加入設定 → `ConfigVersionCheck.CURRENT` 與 `setup.sh` 的 `CONFIG_VERSION` 加 1 → 在 `setup.sh` 的 `case` 加入從舊版本升級的步驟（就地修改使用者的檔案）→ 更新上方表格。
 

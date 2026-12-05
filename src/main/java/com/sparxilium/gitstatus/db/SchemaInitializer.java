@@ -102,7 +102,7 @@ public class SchemaInitializer implements InitializingBean {
      * To change the schema: update schema.sql (new databases), raise this number and add an
      * {@code if (from < N)} step to {@link #migrate} (existing databases).
      */
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
 
     /** Upgrades an existing database; CREATE TABLE IF NOT EXISTS does not add new columns to it. */
     private void migrate(int from) {
@@ -110,6 +110,9 @@ public class SchemaInitializer implements InitializingBean {
             // databases from before schema versioning: columns added after the first release
             addColumnIfMissing("discord_destination", "language", "TEXT NOT NULL DEFAULT 'en'");
             addColumnIfMissing("provider_installation", "app_id", "TEXT");
+        }
+        if (from < 2) {
+            addColumnIfMissing("discord_destination", "show_commit_message", "INTEGER NOT NULL DEFAULT 1");
         }
         if (from < SCHEMA_VERSION) {
             jdbc.execute("PRAGMA user_version = " + SCHEMA_VERSION);

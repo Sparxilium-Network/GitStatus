@@ -34,6 +34,17 @@ class MessageFormatterTest {
     }
 
     @Test
+    void commitMessageCanBeLeftOut() {
+        assertEquals("fix @​everyone", MessageFormatter.format(push(null), Language.EN, true).description());
+        DiscordMessage hidden = MessageFormatter.format(push(null), Language.EN, false);
+        assertNull(hidden.description());
+        assertEquals("[acme/api] Push to main", hidden.title());
+        assertEquals("3", hidden.fields().get(2).value());
+        // only push messages are affected
+        assertEquals("Add feature", MessageFormatter.format(pr(EventType.PR_OPENED), Language.EN, false).description());
+    }
+
+    @Test
     void englishWording() {
         DiscordMessage m = MessageFormatter.format(push("https://github.com/acme/api/compare/a...b"), Language.EN);
         assertEquals("[acme/api] Push to main", m.title());

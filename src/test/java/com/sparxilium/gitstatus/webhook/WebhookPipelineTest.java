@@ -2,6 +2,7 @@ package com.sparxilium.gitstatus.webhook;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -229,6 +230,19 @@ class WebhookPipelineTest {
         assertEquals(1, sent.size());
         assertEquals("A / #build", sent.get(0).destination());
         assertFalse(sent.get(0).message().description().contains("@everyone"));
+    }
+
+    @Test
+    void commitMessageIsHiddenOnlyWhereTurnedOff() throws Exception {
+        store.saveRules(repo.id(), Map.of(build.id(), EnumSet.of(EventType.PUSH), alerts.id(), EnumSet.of(EventType.PUSH)));
+        store.setDestinationShowCommitMessage(alerts.id(), false);
+        holder.reloadIfChanged();
+        deliver("push", "d-10", PUSH, SECRET);
+        awaitSent(2);
+        Map<String, String> descriptions = new java.util.HashMap<>();
+        sent.forEach(s -> descriptions.put(s.destination(), s.message().description()));
+        assertTrue(descriptions.get("A / #build").startsWith("hello"));
+        assertNull(descriptions.get("B / #alerts"));
     }
 
     @Test

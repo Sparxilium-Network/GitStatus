@@ -55,6 +55,11 @@ public final class MessageFormatter {
     }
 
     public static DiscordMessage format(NormalizedEvent e, Language language) {
+        return format(e, language, true);
+    }
+
+    /** @param showCommitMessage false leaves the head commit message out of push notifications */
+    public static DiscordMessage format(NormalizedEvent e, Language language, boolean showCommitMessage) {
         Texts t = texts(language);
         String repo = orUnknown(Sanitizer.inline(e.repositoryFullName(), 100));
         String title = Sanitizer.inline(e.title(), 200);
@@ -72,6 +77,9 @@ public final class MessageFormatter {
                 String count = e.attr("commitCount");
                 heading = "[" + repo + "] " + t.pushTo().formatted(orUnknown(Sanitizer.inline(e.ref(), 100)));
                 color = BLUE;
+                if (!showCommitMessage) {
+                    description = null;
+                }
                 if (e.ref() != null) {
                     fields.add(new Field("tag".equals(e.attr("refType")) ? t.tag() : t.branch(), Sanitizer.code(e.ref(), 100), true));
                 }

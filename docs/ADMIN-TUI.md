@@ -61,6 +61,7 @@ GitHub 傳來一個事件時，**下面四個條件都成立**才會送到某個
 |---|---|
 | `Send test message` | 送一則測試訊息。新增後建議先試一次 |
 | `Notification language` | 改通知語言 |
+| `Push: commit message: shown` / `hidden` | 切換 push 通知是否顯示最新一筆 commit 的訊息（第一行）。預設顯示；隱藏後只留分支、執行者、commit 數與比較連結。只影響這個頻道 |
 | `Disable` / `Enable` | 暫停或恢復這個頻道的所有通知，設定會保留 |
 | `Reset failure state` | 清除送信失敗的紀錄（例如修好 Bot 權限之後） |
 | `Delete` | 刪除頻道，**連同所有 repo 對這個頻道的事件設定** |
